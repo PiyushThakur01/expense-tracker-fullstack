@@ -1,6 +1,6 @@
 # Expense Tracker (Full Stack)
 
-An expense tracker with a REST API backend and a database.
+# Expense Tracker REST API
 
 ## Tech Stack
 HTML, CSS, JavaScript, Node.js, Express, SQLite
