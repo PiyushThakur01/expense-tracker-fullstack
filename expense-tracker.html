@@ -573,40 +573,16 @@
 <div class="toast" id="toast"></div>
 
 <script>
-  // DATA
-  const STORAGE_KEY = 'spendly_txns';
+    // ===== DATA =====
+  const API = "http://localhost:3000";
   const BUDGET_KEY = 'spendly_budgets';
 
-  let transactions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  let transactions = [];
   let budgets = JSON.parse(localStorage.getItem(BUDGET_KEY) || '{}');
   let currentType = 'income';
   let txnFilter = 'all';
   let chartFilter = '6m';
 
-  // Sample data if empty
-  if (transactions.length === 0) {
-    const today = new Date();
-    const fmt = (d) => d.toISOString().split('T')[0];
-    const d = (days) => { const x = new Date(today); x.setDate(x.getDate()-days); return fmt(x); };
-    transactions = [
-      { id: 1, desc: 'Monthly Salary', amount: 45000, type: 'income', cat: 'Salary', date: d(2) },
-      { id: 2, desc: 'Groceries', amount: 2800, type: 'expense', cat: 'Food', date: d(3) },
-      { id: 3, desc: 'Uber Ride', amount: 350, type: 'expense', cat: 'Transport', date: d(4) },
-      { id: 4, desc: 'Netflix', amount: 649, type: 'expense', cat: 'Entertainment', date: d(5) },
-      { id: 5, desc: 'Freelance Project', amount: 12000, type: 'income', cat: 'Freelance', date: d(6) },
-      { id: 6, desc: 'Electricity Bill', amount: 1800, type: 'expense', cat: 'Bills', date: d(7) },
-      { id: 7, desc: 'Zomato Order', amount: 480, type: 'expense', cat: 'Food', date: d(8) },
-      { id: 8, desc: 'Amazon Shopping', amount: 3200, type: 'expense', cat: 'Shopping', date: d(10) },
-      { id: 9, desc: 'Medical Checkup', amount: 1200, type: 'expense', cat: 'Health', date: d(12) },
-      { id: 10, desc: 'Course Subscription', amount: 2999, type: 'expense', cat: 'Education', date: d(14) },
-    ];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
-
-    budgets = { Food: 5000, Transport: 2000, Shopping: 5000, Entertainment: 2000, Bills: 3000, Education: 4000 };
-    localStorage.setItem(BUDGET_KEY, JSON.stringify(budgets));
-  }
-
-  // CATEGORY CONFIG
   const catConfig = {
     Salary: { emoji: '💼', color: '#2d6a4f', bg: '#d8f3dc' },
     Freelance: { emoji: '🧑‍💻', color: '#1e40af', bg: '#dbeafe' },
@@ -622,9 +598,8 @@
 
   const donutColors = ['#e76f51','#2a9d8f','#264653','#e9c46a','#f4a261','#457b9d','#1d3557','#a8dadc'];
 
-  // HELPERS
+  // ===== HELPERS =====
   function fmt(n) { return '₹' + Math.round(n).toLocaleString('en-IN'); }
-  function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions)); }
   function saveBudgets() { localStorage.setItem(BUDGET_KEY, JSON.stringify(budgets)); }
 
   function showToast(msg) {
@@ -633,7 +608,60 @@
     setTimeout(() => t.classList.remove('show'), 2500);
   }
 
-  // NAV
+  // ===== API CALLS =====
+  async function loadTransactions() {
+    try {
+      const res = await fetch(API + '/expenses');
+      const rows = await res.json();
+      const todayStr = new Date().toISOString().split('T')[0];
+      transactions = rows.map(r => ({
+        id: r.id,
+        desc: r.title,
+        amount: r.amount,
+        type: r.type || 'expense',
+        cat: r.category || 'Other',
+        date: r.date || todayStr
+      }));
+    } catch (e) {
+      showToast('⚠️ Cannot reach server. Run: node server.js');
+    }
+    render();
+  }
+
+  async function addTransaction() {
+    const desc = document.getElementById('txn-desc').value.trim();
+    const amount = parseFloat(document.getElementById('txn-amount').value);
+    const cat = document.getElementById('txn-cat').value;
+    const date = document.getElementById('txn-date').value;
+    if (!desc || !amount || amount <= 0 || !date) { showToast('⚠️ Please fill all fields'); return; }
+    try {
+      const res = await fetch(API + '/expenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: desc, amount: amount, category: cat, type: currentType, date: date })
+      });
+      if (!res.ok) { showToast('⚠️ Server rejected the data'); return; }
+      closeModal();
+      document.getElementById('txn-desc').value = '';
+      document.getElementById('txn-amount').value = '';
+      await loadTransactions();
+      showToast('✅ Transaction added!');
+    } catch (e) {
+      showToast('⚠️ Cannot reach server. Run: node server.js');
+    }
+  }
+
+  async function deleteTransaction(id) {
+    try {
+      await fetch(API + '/expenses/' + id, { method: 'DELETE' });
+      await loadTransactions();
+      showToast('🗑️ Transaction deleted');
+    } catch (e) {
+      showToast('⚠️ Cannot reach server. Run: node server.js');
+    }
+  }
+
+  // ===== NAV =====
   function showPage(name, el) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
@@ -642,7 +670,7 @@
     render();
   }
 
-  // MODAL
+  // ===== MODAL =====
   function openModal() {
     document.getElementById('txn-date').value = new Date().toISOString().split('T')[0];
     document.getElementById('modal').classList.add('open');
@@ -655,31 +683,7 @@
     currentType = t;
     document.getElementById('type-income').classList.toggle('active', t === 'income');
     document.getElementById('type-expense').classList.toggle('active', t === 'expense');
-    const cat = document.getElementById('txn-cat');
-    if (t === 'income') {
-      cat.value = 'Salary';
-    } else {
-      cat.value = 'Food';
-    }
-  }
-
-  function addTransaction() {
-    const desc = document.getElementById('txn-desc').value.trim();
-    const amount = parseFloat(document.getElementById('txn-amount').value);
-    const cat = document.getElementById('txn-cat').value;
-    const date = document.getElementById('txn-date').value;
-    if (!desc || !amount || amount <= 0 || !date) { showToast('⚠️ Please fill all fields'); return; }
-    transactions.unshift({ id: Date.now(), desc, amount, type: currentType, cat, date });
-    save(); closeModal(); render();
-    document.getElementById('txn-desc').value = '';
-    document.getElementById('txn-amount').value = '';
-    showToast('✅ Transaction added!');
-  }
-
-  function deleteTransaction(id) {
-    transactions = transactions.filter(t => t.id !== id);
-    save(); render();
-    showToast('🗑️ Transaction deleted');
+    document.getElementById('txn-cat').value = t === 'income' ? 'Salary' : 'Food';
   }
 
   function saveBudget() {
@@ -706,7 +710,7 @@
     renderBarChart();
   }
 
-  // RENDER TRANSACTION ITEM
+  // ===== RENDER =====
   function txnHTML(t, idx) {
     const cc = catConfig[t.cat] || catConfig.Other;
     const isCredit = t.type === 'income';
@@ -727,18 +731,15 @@
       </div>`;
   }
 
-  // RENDER ALL
   function render() {
     const income = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
     const expense = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
     const balance = income - expense;
     const savingsRate = income > 0 ? Math.round((balance / income) * 100) : 0;
 
-    // Sidebar
     document.getElementById('sidebar-balance').textContent = fmt(balance);
     document.getElementById('sidebar-balance-sub').textContent = balance >= 0 ? '✅ You\'re in the green!' : '⚠️ Overspending';
 
-    // Stats
     document.getElementById('total-income').textContent = fmt(income);
     document.getElementById('total-expense').textContent = fmt(expense);
     document.getElementById('savings-rate').textContent = savingsRate + '%';
@@ -877,8 +878,8 @@
     if (e.target === this) closeBudgetModal();
   });
 
-  // INIT
-  render();
+  // ===== INIT =====
+  loadTransactions();
 </script>
 </body>
 </html>
