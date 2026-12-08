@@ -30,4 +30,12 @@ HTML, CSS, JavaScript, Node.js, Express, SQLite
 
 ## Screenshots
 ![Dashboard](app-dashboard.png)
+
+
+
+
+
+
+
+
 ![API data](api-data.png)
